@@ -213,9 +213,35 @@ def main():
             except RuntimeError:
                 pass
         time.sleep(5)
+    # 2026-12-01 修：HAS_TEXT 不是"已插入"，是上次失败残留的旧 prompt。
+    # 旧逻辑直接 INSERTED:already 然后点 Send，Send 后 120s 内建不出新会话，
+    # 自 2026-11-04 起 kill_arbitration 每次都这样失败（69 个 prompt 文件仅 2 个结果）。
+    # 按 2026-11-27 规则"有残文先清空再插入"：清空后复核，仍非空则拒绝发送旧文本。
     if editor_state == "HAS_TEXT":
-        ins = "INSERTED:already"
-    elif editor_state == "EMPTY":
+        try:
+            clr = js(
+                "(function(){var el=document.querySelector('.tiptap.ProseMirror,[contenteditable]');"
+                "if(!el)return 'NO_EDITOR';el.focus();"
+                "document.execCommand('selectAll',false,null);"
+                "document.execCommand('delete',false,null);"
+                "return 'CLEARED:'+el.innerText.length})()",
+                timeout=30)
+            say("清空残文：%s" % clr[:40])
+        except RuntimeError as e:
+            say("清空异常: %s" % str(e)[:80])
+        try:
+            editor_state = js(
+                "(function(){var el=document.querySelector('.tiptap.ProseMirror,[contenteditable]');"
+                "return el?(el.innerText.trim().length>0?'HAS_TEXT':'EMPTY'):'NONE'})()",
+                timeout=30)
+        except RuntimeError:
+            editor_state = "NONE"
+        say("清空后编辑器：%s" % editor_state)
+        if editor_state != "EMPTY":
+            print(json.dumps({"ok": False, "error": "编辑器残文清空失败，拒绝发送旧文本", "log": log},
+                             ensure_ascii=False))
+            sys.exit(1)
+    if editor_state == "EMPTY":
         expr = (
             "(function(){var bin=atob('" + b64 + "');"
             "var bytes=Uint8Array.from(bin,function(c){return c.charCodeAt(0)});"
