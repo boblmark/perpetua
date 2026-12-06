@@ -132,7 +132,18 @@ def main():
             gone_channels.append(ch_id)
             continue
         ups = d["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
-        vids = playlist_video_ids(ups, max_items=args.competitor_videos)
+        try:
+            vids = playlist_video_ids(ups, max_items=args.competitor_videos)
+        except RuntimeError as e:
+            # uploads 播放列表不存在（频道仍在，但无公开上传列表）→ 按
+            # channel_not_found 同款处理：归档该竞品、跳过，不让单个坏种子
+            # 拖垮整轮快照（2026-12-02 world AI comedy 404 实测）。
+            # 其他 RuntimeError 原样抛出，不吞真实错误。
+            if "playlistNotFound" not in str(e):
+                raise
+            set_channel_archived(con, "youtube", ch_id, "playlist_not_found")
+            gone_channels.append(ch_id)
+            continue
         comp_ids += vids
         for vid in vids:
             track_video(con, "youtube", vid, ch_id, "competitor")

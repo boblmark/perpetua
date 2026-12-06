@@ -1,0 +1,15 @@
+WORKING NOTES 2026-12-05 deep dive (pre-Ask-Studio-answer)
+- evolution report: /home/hatch/data/perpetua/evolution_reports/2026-12-05.md (17条/1256播放, 缺数17, Analytics失败连续第7日, criteria冻结v35)
+- 48h pull: /home/hatch/data/perpetua/deep_dive_pull_48h_2026-12-05.json (checked 2026-12-05T15:50:40Z, count 15)
+- settlement: /home/hatch/data/perpetua/deep_dive_settle_2026-12-05.json (subs 554, channel title 'Karen vs AI | Unhinged AI Videos')
+- Ask Studio Q: iq_20261205155151_e975b60d9d07, browser task browser-task:10df42d4-c5c3-571c-be4a-f89b4dc12da8
+- Window 48h: 2026-12-03 23:50 -> 2026-12-05 23:50 CST. Public 8 (1237 views), private 7.
+- Public mean 154.6 median 26. Viral RGHv 934 (6.0x). Flop<50: aqCj 4, i6ag 7, xUBeq 18, Me1 34, Fuv1 35, B389 18 (6条). YSkp 187 mid.
+- Flips natural day 12-05: 5 (RGHv/Me1/xUBeq/i6ag 05:30 within 8s + aqCj 22:30) — over 2/day cap, 2nd straight day.
+- Private pool 14d: 18 (was 21). Receipt 12 (was 13), Tray 0 (was 2), search-history 0 (was 1), unique 6.
+- RGHv 934 breaks "search-history films all flop" (I_QF 9, m38i 34, U-WN6 33 still flop).
+- YSkp 0->187 delayed climb (~32h). k-Crj 9->19 (+10). puDN 413->426 (+13, 11th climb). eBWG 51 flat 10th. O3tY 712 flat.
+- I_QF 10->9 (-1 API recount).
+- Daily 3Q 12-05: subs 554 (+3); Stayed 39.1%, APV 112.8% (145.0->112.8); feed views -55.7% 28d (16382->7255) despite 19 uploads/wk. Q2 calls out Dec 4 4-way same-minute flip 21:30:06-14Z + tray wrapper Short 13.7% stayed + check-in kiosk 46.7% stayed/138.6% APV + gym towel 70.1->55.6% + parking screenshot 74.7->58.9% at 0:09->0:11.
+- New title defect: irLF "Insisting It—" truncated object (6th truncation-class defect).
+- Swap #301 ~23:39 CST boot 8bc8e973, fleet_recovery ok (10/10 unit).
