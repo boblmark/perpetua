@@ -55,6 +55,13 @@ STATE_JSON_RES = (
 RUNTIME_MD_RES = (
     re.compile(r"^deep_dive_\d{4}-\d{2}-\d{2}\.md$"),
 )
+# 运行时数据 JSON（cron 周期生成的时间戳文件，永不烘焙进包；2026-12-08 漂移根因定位：
+# deep_dive_*_YYYY-MM-DD.json 致 00:00 轮漂移、evaluator_48h_run_*.json 致 01:45 轮漂移，
+# .md 版 deep_dive 早已排除而 .json 版漏网——同类漏网第 N 次，见本文件历史注释）
+RUNTIME_JSON_RES = (
+    re.compile(r"^deep_dive_.*\.json$"),
+    re.compile(r"^evaluator_48h_run_.*\.json$"),
+)
 STATE_JSON_NAMES = {
     "private_queue.json", "anomaly_ledger.json", "escalation_inbox.json",
     "command_queue.json", "commander_chat_queue.json", "cron_ops_queue.json",
@@ -92,6 +99,8 @@ def included(relpath):
     if name.lower().endswith(EXCLUDE_SUFFIXES) or ".bak-" in name:
         return False
     if name.endswith(".md") and any(r.match(name) for r in RUNTIME_MD_RES):
+        return False
+    if name.endswith(".json") and any(r.match(name) for r in RUNTIME_JSON_RES):
         return False
     if name.endswith(".json") and (
         name in STATE_JSON_NAMES

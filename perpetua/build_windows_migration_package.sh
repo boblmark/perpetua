@@ -69,7 +69,8 @@ rsync -a \
   --exclude='executed_commands.json' --exclude='pipeline_runs.json' \
   --exclude='dead_state_alert_dedup.json' --exclude='matrix_history.json' \
   --exclude='platform_matrix.json' --exclude='evolution_reports/' \
-  --exclude='deep_dive_*.md' \
+  --exclude='deep_dive_*.md' --exclude='deep_dive_*.json' --exclude='deep_dive_*.err' \
+  --exclude='evaluator_48h_run_*.json' --exclude='evaluator_48h_run_*.err' \
   "$SRC/" "$ROOT/code/"
 echo "[win-mig] 源码 staging 完成"
 
