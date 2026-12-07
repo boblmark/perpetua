@@ -79,6 +79,9 @@ STATE_JSON_NAMES = {
     "suspect_first_at.json",  # 2026-11-03: graded_assertions 首见时间戳，周期追加，运行时状态（致 00:00 轮漂移重建）
     "shorts_throttle.json",  # 2026-11-03: bprime_throttle 节流状态，周期重写，运行时状态（致 23:45 轮漂移重建）
     "transition_index.json",  # 2026-11-03: pipeline_state 流转索引，周期重写，运行时状态（致 23:45 轮漂移重建）
+    "marvis_verdict.json",  # 2026-12-08: 每次 Marvis verdict 重写（约每换机一次），致 02:30 轮漂移重建（d00c9bf5→5b3830e6）
+    "evaluator_48h_last.json",  # 2026-12-08: evaluator 上轮结果快照，与已排除的 evaluator_48h_run_*.json 同族
+    "evaluator_48h_last_run.json",  # 2026-12-08: 同上
 }
 
 INCLUDE_EXTS = {

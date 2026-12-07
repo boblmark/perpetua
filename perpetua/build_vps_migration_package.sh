@@ -71,6 +71,7 @@ rsync -a \
   --exclude='platform_matrix.json' --exclude='evolution_reports/' \
   --exclude='deep_dive_*.md' --exclude='deep_dive_*.json' --exclude='deep_dive_*.err' \
   --exclude='evaluator_48h_run_*.json' --exclude='evaluator_48h_run_*.err' \
+  --exclude='marvis_verdict.json' --exclude='evaluator_48h_last.json' --exclude='evaluator_48h_last_run.json' \
   "$SRC/" "$ROOT/code/"
 echo "[vps-mig] 源码 staging 完成"
 
