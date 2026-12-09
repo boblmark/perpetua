@@ -288,14 +288,21 @@ def analyze(videos, baseline):
             v["vclass"] = "longform"
             v["verdict"] = "观察中"
             watching.append(v)
-    findings = derive_findings(green, red, watching, baseline)
+    findings = derive_findings(green, red, watching, baseline, missing)
     return green, red, watching, missing, findings
 
 
-def derive_findings(green, red, watching, baseline):
+def derive_findings(green, red, watching, baseline, missing=None):
     """从 GREEN/RED 对比中提炼数据驱动发现（标题特征逻辑保留）。"""
     findings = []
     if not green and not red and not watching:
+        # 2026-12-09 join 修复：缺数 != 无发布。全部缺 Analytics/时长时
+        # 只能报"无可判定样本"，不得报"48h 窗口无发布"（D20261208-001）。
+        n_missing = len(missing or [])
+        if n_missing:
+            return [f"无可判定样本（48h 窗口发布 {n_missing} 条，全部缺 "
+                    f"Analytics/时长数据，GREEN 0/RED 0），维持现有策略"
+                    f"——缺数不等于无发布"]
         return ["样本不足（48h 窗口无发布），维持现有策略"]
     # D20261015-010 R1：分发异常告警（只告警，不自动归因改元数据）
     # 信号：完播达标但播放极低 = 内容 OK、疑似分发问题（smart-meter 89%完播/23播放实证）
@@ -362,7 +369,8 @@ def derive_findings(green, red, watching, baseline):
 
 def evolve_criteria(findings, date_str):
     """criteria.json 版本+1（备份旧版），写入新发现。"""
-    if not findings or findings == ["样本不足（48h 窗口无发布），维持现有策略"]:
+    if not findings or findings == ["样本不足（48h 窗口无发布），维持现有策略"] \
+            or (len(findings) == 1 and findings[0].startswith("无可判定样本")):
         return None
     if FREEZE_FILE.exists():
         print(f"[冻结] criteria 冻结中，{len(findings)} 条新发现仅记日志，不改 criteria.json")
