@@ -39,6 +39,7 @@ EXCLUDE_NAMES = {
     "vps_traffic.jsonl", "viralloop_oa_live_cache.json", "video_quota.json",
     "formula_dedup_reject.log.json",
     "publish_health_runlog.txt",  # 2026-10-19: publish_health 运行日志，cron 周期追加（.txt 漏网）
+    "dispatch-lifeline-watch-run-log.md",  # 2026-12-10: dispatch-lifeline-watch 运行日志，cron 约每小时追加（.md 漏网），致 10:00 轮漂移重建
 }
 # 运行时状态 JSON（快照由 snapshot.sh 在迁移窗口实时生成，永不烘焙进包）
 STATE_JSON_RES = (
