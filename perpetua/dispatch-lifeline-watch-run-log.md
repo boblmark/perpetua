@@ -1,0 +1,1 @@
+2026-12-10 08:39 CST DEGRADED exit=1 | dispatcher OK (8740 401) | queue CONFIRMED 认领卡死 claimed=1 最老 2406min | geminigen OK (200 免费档) | arena CONFIRMED 登录/付费墙 | h3 CONFIRMED HTTP 000 | vids SUSPECT | builtin SUSPECT | qc OK | alert=null

@@ -23,6 +23,7 @@ EXCLUDE_DIRS = {
     "deploy/perpetua-linux",
     "build", "teaser_splice_check", "gemini_fallback_review",
     "selftest/.thumbnails", "evolution_reports",  # 日报持续追加，运行时产物
+    "reports",  # 2026-12-10: 每日 65 项报告 daily_65_*.md（08:49 生成）致 09:00 轮漂移重建，运行时产物
     "arena_agent/jury_prompts",  # 2026-10-18: 陪审团 timestamped prompt/结果，cron 周期生成累积，运行时产物（曾致每轮 jury 后误报漂移重建）
     "arena_agent/jury_results",  # 2026-10-19: 陪审团 teardown 结果 md，timestamped 累积，运行时产物（同类 bug 复发）
     "radar/reports",  # 2026-10-19: 雷达 metrics/prune 日报，cron 周期生成累积，运行时产物
@@ -80,8 +81,9 @@ STATE_JSON_NAMES = {
     "shorts_throttle.json",  # 2026-11-03: bprime_throttle 节流状态，周期重写，运行时状态（致 23:45 轮漂移重建）
     "transition_index.json",  # 2026-11-03: pipeline_state 流转索引，周期重写，运行时状态（致 23:45 轮漂移重建）
     "marvis_verdict.json",  # 2026-12-08: 每次 Marvis verdict 重写（约每换机一次），致 02:30 轮漂移重建（d00c9bf5→5b3830e6）
-    "evaluator_48h_last.json",  # 2026-12-08: evaluator 上轮结果快照，与已排除的 evaluator_48h_run_*.json 同族
+    "evaluator_48h_last.json",  # 2026-12-08: 同上
     "evaluator_48h_last_run.json",  # 2026-12-08: 同上
+    "topic_weights.json",  # 2026-12-10: daily_topic_feedback 每日重写（选题加权/降权），运行时状态，致 09:00 轮漂移重建
 }
 
 INCLUDE_EXTS = {
