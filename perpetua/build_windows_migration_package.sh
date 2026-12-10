@@ -72,6 +72,7 @@ rsync -a \
   --exclude='reports/' --exclude='topic_weights.json' \
   --exclude='deep_dive_*.md' --exclude='deep_dive_*.json' --exclude='deep_dive_*.err' \
   --exclude='evaluator_48h_run_*.json' --exclude='evaluator_48h_run_*.err' \
+  --exclude='dispatch-lifeline-watch_*.json' --exclude='dispatch_lifeline_watch_*.json' \
   --exclude='marvis_verdict.json' --exclude='evaluator_48h_last.json' --exclude='evaluator_48h_last_run.json' \
   "$SRC/" "$ROOT/code/"
 echo "[win-mig] 源码 staging 完成"

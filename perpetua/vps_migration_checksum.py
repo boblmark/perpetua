@@ -63,6 +63,11 @@ RUNTIME_MD_RES = (
 RUNTIME_JSON_RES = (
     re.compile(r"^deep_dive_.*\.json$"),
     re.compile(r"^evaluator_48h_run_.*\.json$"),
+    # 2026-12-10: dispatch-lifeline-watch 每轮写时间戳快照
+    # dispatch-lifeline-watch_YYYYMMDD-HHMM.json（18:59 轮）致 19:00 轮漂移重建；
+    # 同族下划线版 dispatch_lifeline_watch_*.json（08:39 轮）亦为运行时快照，一并排除
+    re.compile(r"^dispatch-lifeline-watch_.*\.json$"),
+    re.compile(r"^dispatch_lifeline_watch_.*\.json$"),
 )
 STATE_JSON_NAMES = {
     "private_queue.json", "anomaly_ledger.json", "escalation_inbox.json",
