@@ -2,8 +2,9 @@
 """Perpetua 每日自我反思进化系统。
 
 每天 23:30 运行（cron: daily-evolution）：
-1. 拉取近 48h 发布视频的播放/点赞/评论（YouTube Data API，只读）
-   + 时长（contentDetails）+ AVD/观看分钟（YouTube Analytics，只读）
+1. 拉取近 2 个北京自然日公开视频的播放/点赞/评论（YouTube Data API，只读；
+   播放为终身累计，非窗口内播放）+ 时长（contentDetails）
+   + AVD/观看分钟（YouTube Analytics，只读）
 2. 归因分析（2026-10-11 D20261010-023 起：YPP 长视频口径，Shorts 旧口径废弃）：
    - teaser 类（<90s）：T+48h 判定 — AVD(averageViewPercentage)≥75%
      且 48h views≥30（VvS 无 Analytics 口径，以 views≥30 为分发证明 proxy；
@@ -20,6 +21,7 @@ sys.path.insert(0, "/home/hatch/data/perpetua")
 from json_safe import atomic_write_json
 import json, os, re, sys, shutil, statistics
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 sys.path.insert(0, "/home/hatch/data/youtube")
@@ -172,11 +174,21 @@ def _fetch_durations(vids):
 
 
 def _analytics_avp(vids):
-    """Analytics averageViewPercentage（0-100）；失败返回 {}（判缺数）。"""
+    """Analytics averageViewPercentage（0-100）；失败返回 {}（判缺数）。
+
+    2026-12-12 诊断（议会 D20261211-001）：空返回不是授权/配额失败——
+    2026-12-11 23:5x 实测棋盘片（Studio 证实 1011 播放/APV 119.06%）
+    调 Analytics v2 reports 返回 HTTP 200 且 rows=[]（30 天与 7 天窗口均然）。
+    故空行 = API 未上报该片留存数据，勿判影片无数据；留存以 Studio 为准。
+    """
     try:
         sys.path.insert(0, "/home/hatch/data/youtube")
         from slot_review import _analytics_avg_view_pct
-        return _analytics_avg_view_pct(vids)
+        out = _analytics_avg_view_pct(vids)
+        if vids and not out:
+            print("WARN: Analytics 返回空行（HTTP 200，rows=[]，非授权/配额失败）"
+                  "——留存数据以 Studio 为准，勿判影片无数据")
+        return out
     except Exception as e:
         print(f"WARN: Analytics AVD 拉取失败: {e}")
         return {}
@@ -213,19 +225,36 @@ def _analytics_watch_minutes(vids):
 
 
 def fetch_recent(days=2):
-    """拉取近 N 天发布的视频（只读），附时长。"""
+    """拉取近 N 个北京自然日公开的视频（只读），附时长。
+
+    2026-12-12 Tier 2 修复（议会 D20261210-001/D20261211-001）：
+    旧版用滚动 48h UTC 日期 cutoff 且不过滤 privacyStatus，导致私享片混入
+    “发布”数、日期标 UTC 日（面条/糕点/镜子片标 12-10 实为 12-11 05:30）。
+    新版：只计 privacyStatus=="public"，按发布时间换算的北京自然日取窗口。
+    views 为 Data API 终身累计播放（非窗口内播放），调用方须在报告中注明。
+    """
     from yt import recent_videos
-    videos = recent_videos(25)
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).date().isoformat()
+    beijing = ZoneInfo("Asia/Shanghai")
+    today_bj = datetime.now(beijing).date()
+    cutoff = today_bj - timedelta(days=days - 1)
     out = []
-    for v in videos:
-        pub = v.get("published", "")[:10]
-        if pub >= cutoff:
+    for v in recent_videos(25):
+        if v.get("privacyStatus") and v["privacyStatus"] != "public":
+            continue
+        try:
+            pub_bj = datetime.fromisoformat(
+                v.get("published", "").replace("Z", "+00:00")
+            ).astimezone(beijing).date()
+        except ValueError:
+            continue
+        if pub_bj >= cutoff:
             out.append({
-                "id": v["id"], "title": v["title"], "published": pub,
+                "id": v["id"], "title": v["title"],
+                "published": pub_bj.isoformat(),
                 "views": int(v.get("views", 0) or 0),
                 "likes": int(v.get("likes", 0) or 0),
                 "comments": int(v.get("comments", 0) or 0),
+                "views_scope": "lifetime",
             })
     durs = _fetch_durations([v["id"] for v in out])
     for v in out:
@@ -298,12 +327,22 @@ def derive_findings(green, red, watching, baseline, missing=None):
     if not green and not red and not watching:
         # 2026-12-09 join 修复：缺数 != 无发布。全部缺 Analytics/时长时
         # 只能报"无可判定样本"，不得报"48h 窗口无发布"（D20261208-001）。
+        # 2026-12-12：窗口改为北京自然日；若缺数片已有 ≥30 播放，须写明播放量
+        # 可判定部分，勿把“留存未返回”说成“无样本”（D20261211-001，C5 KILL）。
         n_missing = len(missing or [])
         if n_missing:
-            return [f"无可判定样本（48h 窗口发布 {n_missing} 条，全部缺 "
+            big = [v for v in (missing or [])
+                   if v.get("views", 0) >= TEASER_VIEWS_GREEN]
+            extra = ""
+            if big:
+                top = max(big, key=lambda v: v["views"])
+                extra = (f"；但播放量可判定：{len(big)} 条 ≥30 播放"
+                         f"（最高「{top['title'][:20]}…」{top['views']} 播放），"
+                         f"留存数据以 Studio 为准")
+            return [f"无可判定样本（近 2 个北京自然日公开 {n_missing} 条，全部缺 "
                     f"Analytics/时长数据，GREEN 0/RED 0），维持现有策略"
-                    f"——缺数不等于无发布"]
-        return ["样本不足（48h 窗口无发布），维持现有策略"]
+                    f"——缺数不等于无发布{extra}"]
+        return ["样本不足（近 2 个北京自然日无公开），维持现有策略"]
     # D20261015-010 R1：分发异常告警（只告警，不自动归因改元数据）
     # 信号：完播达标但播放极低 = 内容 OK、疑似分发问题（smart-meter 89%完播/23播放实证）
     for v in watching + red:
@@ -369,7 +408,7 @@ def derive_findings(green, red, watching, baseline, missing=None):
 
 def evolve_criteria(findings, date_str):
     """criteria.json 版本+1（备份旧版），写入新发现。"""
-    if not findings or findings == ["样本不足（48h 窗口无发布），维持现有策略"] \
+    if not findings or findings == ["样本不足（近 2 个北京自然日无公开），维持现有策略"] \
             or (len(findings) == 1 and findings[0].startswith("无可判定样本")):
         return None
     if FREEZE_FILE.exists():
@@ -426,7 +465,7 @@ def build_report(date_str, videos, green, red, watching, missing, baseline,
         "48h 窗口内只记观察中",
         "- 旧口径（爆款=2x 均值 / 哑火<50 播放）已废弃",
         "\n## 昨日战绩",
-        f"- 发布 {len(videos)} 条，总播放 {total_views}，点赞 {total_likes}，评论 {total_comments}",
+        f"- 公开 {len(videos)} 条，总播放 {total_views}（终身累计，非窗口内播放），点赞 {total_likes}，评论 {total_comments}",
         f"- teaser：GREEN {len(green)} 条 / RED {len(red)} 条；"
         f"长视频观察中 {len(watching)} 条；缺数 {len(missing)} 条",
         f"- 频道参考基线：均值 {baseline['mean']:.0f} / 中位数 {baseline['median']:.0f}"
@@ -452,6 +491,9 @@ def build_report(date_str, videos, green, red, watching, missing, baseline,
         lines.append("\n### 缺数（Analytics/时长不可用）")
         for v in missing[:5]:
             lines.append(f"- 「{v['title'][:45]}」{v['views']} 播放（{v['published']}）")
+        if all(v.get("avd") is None for v in missing):
+            lines.append("- 注：Analytics 本轮返回空行（HTTP 200，rows=[]），留存数据以 "
+                         "Studio 实测为准，勿判影片无数据（2026-12-11 实测）")
     lines.append("\n## 关键发现")
     for i, f in enumerate(findings, 1):
         lines.append(f"{i}. {f}")
@@ -466,9 +508,12 @@ def build_report(date_str, videos, green, red, watching, missing, baseline,
         lines.append(f"- viral_prompt_template.md 追加进化附录（{tpl_result} 条）")
     else:
         lines.append("- prompt 模板未变更")
+    rec1 = ("1. teaser GREEN 的标题结构复用到明日选题（emoji+Karen+物理报应动词）"
+            if green else
+            "1. 本轮无 GREEN 样本，暂不复用 GREEN 标题结构（待留存数据返回后再提炼）")
     lines += [
         "\n## 明日建议",
-        "1. teaser GREEN 的标题结构复用到明日选题（emoji+Karen+物理报应动词）",
+        rec1,
         "2. RED teaser 检查前 3 秒钩子与发布时间，不删重发",
         "3. 长视频继续攒观看小时：选题优先能带来真实完整观看的主题（搜索/订阅/playlist 流量）",
         "4. 选题优先 Ask Studio 当日热点 + 历史爆款续集清单（sequel_candidates.json）",
