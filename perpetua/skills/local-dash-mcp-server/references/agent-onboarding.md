@@ -5,11 +5,13 @@
 ---
 ## Dash MCP 接入配置
 
-- **Server URL**：`http://192.166.82.123:8734/mcp`
+- **Server URL**：`http://<remote-host>:8734/mcp`
 - **Transport**：Streamable HTTP
-- **Auth Header**：`Authorization: Bearer <把.token内容填这里>`
+- **Auth Header**：`Authorization: Bearer <该调用方专属的分权 token>`
 
-### 可用工具（以 `tools/list` 实时返回为准）
+### 可用工具（以 `tools/list` 实时返回为准，只含该调用方 scope 内的工具）
+
+下面列的是 server 全部工具面，不代表每个调用方都能用。`exec_shell` 与 `youtube_upload` 等高权限工具只在 scope 明确授予时才出现。
 
 **文件**
 - `read_file(path)` — 读 `/home/hatch/data` 下文本文件（path 为相对路径；大文件分片读，单次上限约 1MB）

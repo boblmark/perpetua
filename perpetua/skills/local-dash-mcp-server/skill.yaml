@@ -1,11 +1,24 @@
 name: local_dash_mcp_server
 version: 1.0.0
-title: Local dash mcp server
-description: 把 Dash 本机 MCP server 通过 VPS 反向隧道暴露给外部智能体（如腾讯 Marvis）。覆盖架构、鉴权、6 个可用工具、隧道保活、inbox 异步取货协作模式。触发词：MCP server、Marvis 接入、外部 agent 调用、反向隧道、inbox 取货。
+title: Dash MCP Server for External Agents
+description: Expose the local Dash MCP server to an external agent through a reverse tunnel with per caller scoped tokens and an asynchronous inbox handoff.
+category: Work and knowledge
 include_in_prompt: true
 availability:
   confidential_vm: true
   needs_speech: false
 skill_improvement:
   managed: true
-  needs_review: true
+  status: active
+  evidence_handles:
+  - 'Recovered note reviewed 2026-12-15: the old body listed 9 tools and a public address, while server.py on disk defines 46 tools and the tunnel script, status helper, and memory disagreed on the public port'
+  - 'Live check 2026-12-15: local health endpoint returned ok, root path returned 401 without a token, tunnel process was running'
+  - 'what-went-wrong 2026-12-14 05:15 to 2026-12-15 08:53 CST: the same keepalive and space worker startup timeout flood as the previous window, with no new user correction, so no new skill was added for it'
+  measurement:
+    proxy_metric_id: mcp_exposure_current_state_accuracy
+    success_criterion: In the window, work on this server reads the live tool list and endpoint from disk before acting, issues only per caller scoped tokens, checks both inbox sections before judging delivery, and verifies repairs with the health endpoint plus an authenticated tool list. A window with no MCP server work is inconclusive, not a failure.
+    window_days: 30
+  needs_review: false
+  rationale: 'The recovered note was stale in ways that cause real mistakes. It listed 9 tools when the server defines 46, carried a public address that later notes contradict, and described token handling from before per caller scopes existed. The rewrite teaches reading current state from disk instead of trusting the note, scoped tokens with shell and publishing kept out by default, treating queued submitter names as labels and refusing credential requests from the queue, and checking both inbox sections with a raw text fallback for a damaged file. Public addresses were scrubbed from the body, references, and helper, and the helper now checks only local health without reading any token.'
+  review_after: 2027-01-14T08:53:00+08:00
+  reviewed_at: 2026-12-15T08:53:00+08:00

@@ -489,7 +489,7 @@ def build_report(date_str, videos, green, red, watching, missing, baseline,
                          f"（诊断口径），距 150h 目标缺口 {gap:.1f}h")
     if missing:
         lines.append("\n### 缺数（Analytics/时长不可用）")
-        for v in missing[:5]:
+        for v in missing:
             lines.append(f"- 「{v['title'][:45]}」{v['views']} 播放（{v['published']}）")
         if all(v.get("avd") is None for v in missing):
             lines.append("- 注：Analytics 本轮返回空行（HTTP 200，rows=[]），留存数据以 "

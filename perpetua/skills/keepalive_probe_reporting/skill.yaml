@@ -1,0 +1,21 @@
+name: keepalive_probe_reporting
+title: Keepalive Probe Reporting
+description: Run or write a scheduled keepalive or refresh check so a correctly probed down dependency counts as finished work and repeated failures back off instead of flooding.
+category: Work and knowledge
+include_in_prompt: true
+skill_improvement:
+  managed: true
+  status: active
+  evidence_handles:
+  - 'what-went-wrong 2026-12-12 12:27 to 2026-12-14 05:15 CST: 588 runs ended as worker reported the work is not finished, led by 5 minute keepalives for a dependency already known to be stopped and awaiting a manual user start'
+  - 'what-went-wrong 2026-12-12 12:27 to 2026-12-14 05:15 CST: 305 runs of a 30 second space refresh timed out waiting for the space worker to start, with a database pool timeout cluster across unrelated jobs on 2026-12-14 about 01:58 to 02:32 CST'
+  - 'what-went-wrong 2026-12-12 12:27 to 2026-12-14 05:15 CST: 50 runs paused because an account was not connected and 16 because a site needed a user action, both states only the user can clear'
+  - 'muse.skill_search 2026-12-14 cron keepalive failure triage and space worker startup timeout returned no covering skill'
+  measurement:
+    proxy_metric_id: keepalive_unfinished_report_rate
+    success_criterion: In the window, keepalive and refresh runs that probe a known down, disconnected, or user action blocked dependency end as finished reports of that state rather than unfinished work, no refresh cadence is shorter than its worker startup timeout, and unchanged known down states are not re-reported as new failures. A window with no keepalive failure is inconclusive, not a failure.
+    window_days: 30
+  needs_review: false
+  rationale: 'WHAT keeps failing: in about 41 hours 588 scheduled runs ended unfinished and 305 runs of one 30 second refresh timed out on worker startup, while the underlying states were mostly already known and not fixable by the run itself, such as a stopped host awaiting a manual start, a disconnected account, and a site needing a user action. WHY this changes outcomes: it redefines finished for a probe as a truthful state report, so a correctly detected down dependency stops generating failure retries and handoff noise. It also requires cadence longer than startup timeout plus backoff after repeated identical failures, which stops a refresh loop from piling onto a worker that never finishes starting and from adding load during database pool timeouts. No existing skill covers scheduled keepalive reporting, per skill_search on 2026-12-14.'
+  review_after: 2027-01-13T05:15:00+08:00
+  reviewed_at: 2026-12-14T05:15:00+08:00
