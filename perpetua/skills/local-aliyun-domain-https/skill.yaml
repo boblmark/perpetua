@@ -1,11 +1,13 @@
 name: local_aliyun_domain_https
 version: 1.0.0
-title: Local aliyun domain https
-description: 阿里云万网一键买域名：查域名是否可注册→下单→实名信息模板→用户付款→配 DNS A 解析→VPS 上 nginx + Let's Encrypt 配 HTTPS。触发词：买域名、申请域名、域名+HTTPS、DNS 解析、配证书。
+title: Aliyun 域名、DNS 与 HTTPS
+description: 在阿里云注册域名、配置 DNS 解析并在目标服务器上用 nginx 和 Let's Encrypt 启用 HTTPS 时使用。
+category: Work and knowledge
 include_in_prompt: true
 availability:
   confidential_vm: true
   needs_speech: false
 skill_improvement:
   managed: true
-  needs_review: true
+  status: active
+  needs_review: false
