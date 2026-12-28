@@ -22,14 +22,25 @@ import struct
 import sys
 import os
 
-KEY_FILE = "/etc/gemini-live/key"
+KEY_FILE = os.environ.get("GEMINI_LIVE_KEY_FILE", "/etc/gemini-live/key")
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = 18738
+# 帧长上限。长度头是客户端给的，不设上限时一个坏长度就能让桥接器
+# 无限等或吃光内存。音频块远小于 1 MiB，视频帧 base64 小于 2 MiB。
+MAX_AUDIO_FRAME = 1024 * 1024
+MAX_CONTROL_FRAME = 2 * 1024 * 1024
 
 LIVE_WS_URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
-LIVE_MODEL = "models/gemini-2.5-flash-native-audio-preview-09-2025"
+# 预览模型名会退役。部署前核对当前可用的 Live 模型，必要时用环境变量覆盖。
+LIVE_MODEL = os.environ.get(
+    "GEMINI_LIVE_MODEL", "models/gemini-2.5-flash-native-audio-preview-09-2025"
+)
 
 def load_key():
+    mode = os.stat(KEY_FILE).st_mode
+    if mode & 0o077:
+        print("key file must be 600, refusing to start", file=sys.stderr)
+        sys.exit(1)
     with open(KEY_FILE, "r") as f:
         return f.read().strip()
 
@@ -135,6 +146,8 @@ async def handle_client(reader, writer, key):
                 if length == 0:
                     payload = await reader.readexactly(4)
                     (jlen,) = struct.unpack(">I", payload)
+                    if jlen > MAX_CONTROL_FRAME:
+                        raise ConnectionResetError("control frame too large")
                     data = await reader.readexactly(jlen)
                     ctrl = json.loads(data.decode())
                     if ctrl.get("type") == "stop":
@@ -145,6 +158,8 @@ async def handle_client(reader, writer, key):
                     elif ctrl.get("type") == "video":
                         await from_phone.put({"type": "video", "data": ctrl["data"]})
                 else:
+                    if length > MAX_AUDIO_FRAME:
+                        raise ConnectionResetError("audio frame too large")
                     pcm = await reader.readexactly(length)
                     await from_phone.put({"type": "audio", "data": pcm})
         except (asyncio.IncompleteReadError, ConnectionResetError):
@@ -177,7 +192,9 @@ async def handle_client(reader, writer, key):
             write_frames(),
         )
     except Exception as e:
-        print(f"session error: {e}", file=sys.stderr, flush=True)
+        # 异常文本可能带上含 key 的连接 URL，只记类型和脱敏后的消息。
+        msg = str(e).replace(key, "<redacted>") if key else str(e)
+        print(f"session error: {type(e).__name__}: {msg}", file=sys.stderr, flush=True)
     finally:
         try:
             writer.close()

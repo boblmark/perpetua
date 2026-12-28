@@ -19,6 +19,8 @@ log = logging.getLogger("live_bridge")
 
 BRIDGE_HOST = "127.0.0.1"
 BRIDGE_PORT = 18738  # SSH 隧道转发到 VPS bridge
+MAX_AUDIO_FRAME = 1024 * 1024
+MAX_CONTROL_FRAME = 2 * 1024 * 1024
 
 
 class LiveBridgeClient:
@@ -34,8 +36,8 @@ class LiveBridgeClient:
 
     async def connect(self):
         """连接到桥接器"""
-        self.reader, self.writer = await asyncio.open_connection(
-            BRIDGE_HOST, BRIDGE_PORT
+        self.reader, self.writer = await asyncio.wait_for(
+            asyncio.open_connection(BRIDGE_HOST, BRIDGE_PORT), timeout=10
         )
         self._running = True
         log.info(f"[Live] 已连接桥接器 {BRIDGE_HOST}:{BRIDGE_PORT}")
@@ -48,6 +50,7 @@ class LiveBridgeClient:
             return True
         except asyncio.TimeoutError:
             log.error("[Live] 等待 ready 超时")
+            await self.close()
             return False
 
     async def _recv_loop(self):
@@ -59,6 +62,8 @@ class LiveBridgeClient:
                 if length == 0:
                     jlen_data = await self.reader.readexactly(4)
                     (jlen,) = struct.unpack(">I", jlen_data)
+                    if jlen > MAX_CONTROL_FRAME:
+                        raise ConnectionResetError("control frame too large")
                     jdata = await self.reader.readexactly(jlen)
                     msg = json.loads(jdata.decode())
                     if msg.get("type") == "ready":
@@ -75,6 +80,8 @@ class LiveBridgeClient:
                             await self._transcript_callback(msg.get("text", ""), "gemini")
                     log.debug(f"[Live] 控制消息: {msg.get('type')}")
                 else:
+                    if length > MAX_AUDIO_FRAME:
+                        raise ConnectionResetError("audio frame too large")
                     pcm = await self.reader.readexactly(length)
                     if self._audio_callback:
                         await self._audio_callback(pcm)

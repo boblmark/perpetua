@@ -87,10 +87,20 @@ def known_urls():
     return urls
 
 
+PENDING_MAX_AGE_DAYS = 4
+
+
 def load_pending(platform):
     path = PENDING_DIR / f"{platform}.json"
     if not path.exists():
         return None, "pending 文件缺失（浏览器段未产出）"
+    # 新鲜度门（2026-12-28）：12-21/12-28 两轮浏览器段未跑，脚本把 12-14 的
+    # pending 重放成 ok 新增 0 并推进 last_success，假装本周已采。pending
+    # 超过 4 天未更新视为浏览器段未产出，记 gap，不计 0、不推进成功点。
+    age_days = (datetime.now().timestamp() - path.stat().st_mtime) / 86400
+    if age_days > PENDING_MAX_AGE_DAYS:
+        return None, (f"pending 陈旧 {age_days:.1f} 天（浏览器段未产出本周数据，"
+                      f"不重放旧 pending）")
     try:
         with open(path) as f:
             data = json.load(f)

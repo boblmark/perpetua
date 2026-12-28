@@ -74,13 +74,20 @@ COMMAND_MAP = {
     "评论": "comment-reply-batch-am",
     "竞品": "competitor-breakout-watch",
     # 购物类（特殊处理，非 jobs.yaml 任务）
-    "买": "__shopping__",
+    # 只认明确的购买意图。"搜一下""链接"这类泛词会劫持普通对话，不再触发。
     "购买": "__shopping__",
     "下单": "__shopping__",
-    "搜一下": "__shopping__",
     "多少钱": "__shopping__",
-    "链接": "__shopping__",
+    "想买": "__shopping__",
+    "帮我买": "__shopping__",
 }
+
+# 执行白名单：只有 COMMAND_MAP 里映射到的任务可以被语音触发。
+# LLM 返回的任务 ID、转写里注入的任务名，都必须先过这道门，
+# 否则 jobs.yaml 里任意非 manual 任务都能被一句话跑起来。
+ALLOWED_TASK_IDS = frozenset(
+    task_id for task_id in COMMAND_MAP.values() if task_id != "__shopping__"
+)
 
 
 def understand_command(transcript):
@@ -114,16 +121,21 @@ def understand_command(transcript):
 用户指令：{transcript}
 
 只返回任务 ID，不要解释。如果无法判断，返回 unknown。
-注意：如果用户说"买"、"购买"、"下单"、"多少钱"、"搜一下这件"，返回 __shopping__。"""
+注意：如果用户明确说想买、购买、下单或问多少钱，返回 __shopping__。"""
     result = call_llm(prompt, slot="fast")
     if "error" in result:
         return {"task_id": "unknown", "method": "llm_failed"}
-    task_id = result["text"].strip().split()[0]
+    parts = result["text"].strip().split()
+    task_id = parts[0] if parts else "unknown"
+    if task_id not in ALLOWED_TASK_IDS and task_id not in ("__shopping__", "unknown"):
+        return {"task_id": "unknown", "method": "llm_rejected"}
     return {"task_id": task_id, "method": "llm"}
 
 
 def execute_task(task_id):
     """执行任务（通过 nanoMuse 调度器的命令）"""
+    if task_id not in ALLOWED_TASK_IDS:
+        return {"status": "error", "msg": f"任务不在语音白名单: {task_id}"}
     import yaml
     jobs = yaml.safe_load(open(BASE / "scheduler" / "jobs.yaml"))
     job = next((j for j in jobs if j["id"] == task_id), None)
@@ -203,12 +215,14 @@ def process_queue():
     """主循环：监听队列并执行"""
     log("语音指令执行器启动")
     seen = set()
-    # 加载已处理的
+    # 加载已处理的。键用 at+transcript，避免同一秒两条指令互相吞掉。
     if PROCESSED_FILE.exists():
         for line in PROCESSED_FILE.read_text().splitlines():
             if line.strip():
                 try:
-                    seen.add(json.loads(line)["at"])
+                    done = json.loads(line)
+                    seen.add((done.get("at", ""), done.get("transcript", "")))
+                    seen.add((done.get("at", ""), ""))
                 except:
                     pass
     while True:
@@ -223,37 +237,34 @@ def process_queue():
                     except:
                         continue
                     at = item.get("at", "")
-                    if at in seen:
-                        continue
-                    seen.add(at)
                     transcript = item.get("transcript", "")
+                    if (at, transcript) in seen:
+                        continue
+                    seen.add((at, transcript))
                     log(f"收到指令: {transcript}")
+                    intent = {"task_id": "unknown", "method": "unstarted"}
+                    reply = ""
+                    try:
+                        # 理解意图
+                        intent = understand_command(transcript)
+                        log(f"意图识别: {intent}")
 
-                    # 理解意图
-                    intent = understand_command(transcript)
-                    log(f"意图识别: {intent}")
-
-                    # 执行
-                    if intent["task_id"] == "__shopping__":
-                        # 购物流程：截图 → 搜货 → 展示 → 等确认
-                        result = handle_shopping(transcript)
-                        log(f"购物结果: {result['status']}")
-                        reply = result.get("reply", "购物搜索完成。")
+                        # 执行
+                        if intent["task_id"] == "__shopping__":
+                            result = handle_shopping(transcript)
+                            log(f"购物结果: {result['status']}")
+                            reply = result.get("reply", "购物搜索完成。")
+                        elif intent["task_id"] != "unknown":
+                            result = execute_task(intent["task_id"])
+                            log(f"执行结果: {result['status']}")
+                            reply = make_voice_reply(transcript, intent, result)
+                        else:
+                            reply = chat_reply(transcript)
+                        log(f"回复: {reply[:80]}")
                         broadcast_speak(reply)
-                    elif intent["task_id"] != "unknown":
-                        result = execute_task(intent["task_id"])
-                        log(f"执行结果: {result['status']}")
-                        # 生成语音回复
-                        reply = make_voice_reply(transcript, intent, result)
-                        log(f"回复: {reply}")
-                        # 通过 WebSocket 推给浏览器（由 perception_server 转发）
-                        broadcast_speak(reply)
-                    else:
-                        # 不是命令 → 对话模式：结合视觉上下文聊天
-                        reply = chat_reply(transcript)
-                        log(f"对话回复: {reply[:80]}")
-                        broadcast_speak(reply)
-                        # 回写结果
+                    finally:
+                        # 每条都回写 processed。只写聊天分支的话，执行器一重启
+                        # 就会把队列里所有旧任务和购物意图再跑一遍。
                         with open(PROCESSED_FILE, "a") as f:
                             f.write(json.dumps({
                                 "at": at,
@@ -293,10 +304,8 @@ def make_voice_reply(transcript, intent, result):
             "competitor-breakout-watch": "竞品动态",
         }
         name = names.get(task_id, task_id)
-        # 从输出中提取关键信息
-        output = result.get("output", "")[:200]
-        if "200" in output or not output.strip():
-            return f"{name}检查完成，一切正常。"
+        if result.get("returncode") not in (0, None):
+            return f"{name}执行失败，退出码 {result['returncode']}。"
         return f"{name}检查完成。"
     else:
         return f"执行失败：{result.get('msg', '未知错误')}。"

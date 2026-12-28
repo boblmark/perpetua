@@ -6,6 +6,7 @@
 - 转写后的指令直接提交给 nanoMuse 调度器执行
 """
 import asyncio
+import hmac
 import json
 import base64
 import logging
@@ -18,6 +19,13 @@ import websockets
 # Gemini Live 模式（2026-10-12）：通过 VPS 桥接器接入 Gemini Live API
 # 替代 Whisper+agnes 链路，实现真正的实时语音对话
 USE_LIVE_MODE = os.environ.get("NANO_LIVE_MODE", "1") == "1"
+# 浏览器经公网 nginx 连进来时，WebSocket 本身没有任何身份。
+# 设了 NANO_VOICE_TOKEN 时，客户端第一条消息必须是 auth 且 token 匹配，
+# 否则不处理音频、转写和视频帧，也不广播语音回复。
+# 没设 token 时只允许本机直连调试，指令入队会被拒绝（fail closed）。
+VOICE_TOKEN = os.environ.get("NANO_VOICE_TOKEN", "")
+ALLOW_UNAUTHENTICATED = os.environ.get("NANO_VOICE_ALLOW_UNAUTHENTICATED", "") == "1"
+MAX_MESSAGE_BYTES = 8 * 1024 * 1024
 _live_client = None
 
 async def get_live_client():
@@ -189,10 +197,14 @@ async def understand_image(image_base64, model_slot="powerful"):
         return {"status": "error", "msg": str(e)[:200]}
 
 
-async def execute_voice_command(transcript):
+async def execute_voice_command(transcript, authorized=False):
     """
     执行语音指令：转写文本 → 提交给 nanoMuse 执行
+    未鉴权的连接不许入队。队列后面的执行器会真跑 shell 任务。
     """
+    if not authorized and not ALLOW_UNAUTHENTICATED:
+        log.warning("[Command] 未鉴权指令被拒绝入队")
+        return {"status": "unauthorized", "transcript": transcript}
     log.info(f"[Command] 语音指令: {transcript}")
     perception_state["command_history"].append({
         "transcript": transcript,
@@ -208,6 +220,9 @@ async def execute_voice_command(transcript):
         }, ensure_ascii=False) + "\n")
     return {"status": "queued", "transcript": transcript}
 
+
+# 已通过 token 鉴权的连接。没设 token 时为空，指令入队走 fail closed。
+authed_clients = set()
 
 # Live 模式：每个浏览器客户端对应一个 bridge 会话
 _live_sessions = {}  # websocket -> LiveBridgeClient
@@ -242,7 +257,7 @@ async def handle_live_audio(websocket, audio_base64):
                         }, ensure_ascii=False))
                         # 送入 nanoMuse 任务执行队列（干活！）
                         perception_state["last_transcript"] = text
-                        cmd_result = await execute_voice_command(text)
+                        cmd_result = await execute_voice_command(text, authorized=websocket in authed_clients)
                         log.info(f"[Live] 指令已提交执行: {text[:50]}")
                     elif role == "gemini" and text.strip():
                         # 显示 Gemini 回复的文字版
@@ -287,6 +302,24 @@ async def handle_client(websocket):
 
             msg_type = data.get("type")
 
+            if msg_type == "auth":
+                supplied = str(data.get("token", ""))
+                if not VOICE_TOKEN:
+                    await websocket.send(json.dumps({"type": "auth_not_required"}))
+                elif hmac.compare_digest(supplied, VOICE_TOKEN):
+                    authed_clients.add(websocket)
+                    await websocket.send(json.dumps({"type": "auth_ok"}))
+                else:
+                    await websocket.send(json.dumps({"type": "auth_error"}))
+                    await websocket.close(code=4401, reason="unauthorized")
+                    return
+                continue
+
+            if VOICE_TOKEN and websocket not in authed_clients:
+                await websocket.send(json.dumps({"type": "auth_error"}))
+                await websocket.close(code=4401, reason="unauthorized")
+                return
+
             if msg_type == "audio":
                 if USE_LIVE_MODE:
                     # Live 模式：音频直送 Gemini Live，实时返回语音
@@ -303,7 +336,7 @@ async def handle_client(websocket):
                             "text": transcript,
                         }, ensure_ascii=False))
                         # 执行指令
-                        cmd_result = await execute_voice_command(transcript)
+                        cmd_result = await execute_voice_command(transcript, authorized=websocket in authed_clients)
                         await websocket.send(json.dumps({"type": "command_ack", **cmd_result}, ensure_ascii=False))
                     else:
                         await websocket.send(json.dumps({"type": "audio_ack", **result}, ensure_ascii=False))
@@ -312,7 +345,7 @@ async def handle_client(websocket):
                 # 浏览器端已转写好的文字（Web Speech API）
                 transcript = data.get("text", "")
                 perception_state["last_transcript"] = transcript
-                result = await execute_voice_command(transcript)
+                result = await execute_voice_command(transcript, authorized=websocket in authed_clients)
                 await websocket.send(json.dumps({"type": "command_ack", **result}))
 
             elif msg_type == "video_frame":
@@ -325,7 +358,7 @@ async def handle_client(websocket):
                         log.debug("[Live] 视频帧已转发 → Gemini")
                 else:
                     result = await understand_image(data.get("data", ""))
-                    perception_state["last_vision"] = result.get("note", "")
+                    perception_state["last_vision"] = result.get("desc", "")
                     await websocket.send(json.dumps({"type": "vision_ack", **result}))
 
             elif msg_type == "ping":
@@ -346,6 +379,7 @@ async def handle_client(websocket):
         log.error(f"处理错误: {e}")
     finally:
         connected_clients.discard(websocket)
+        authed_clients.discard(websocket)
         # 清理 Live 会话
         live_client = _live_sessions.pop(websocket, None)
         if live_client:
@@ -378,9 +412,10 @@ async def speak_broadcaster():
                         continue
                     seen.add(at)
                     text = item.get("text", "")
-                    if text and connected_clients:
+                    recipients = authed_clients if VOICE_TOKEN else connected_clients
+                    if text and recipients:
                         msg = json.dumps({"type": "speak", "text": text}, ensure_ascii=False)
-                        for ws in list(connected_clients):
+                        for ws in list(recipients):
                             try:
                                 await ws.send(msg)
                             except:
@@ -395,7 +430,9 @@ async def main():
     port = 18736
     log.info(f"感知服务器启动: ws://{host}:{port}")
     log.info("模型: agnes-2.5-flash (STT) + gemini-auto (Vision/理解)")
-    async with websockets.serve(handle_client, host, port):
+    if not VOICE_TOKEN and not ALLOW_UNAUTHENTICATED:
+        log.warning("未设 NANO_VOICE_TOKEN：语音指令入队将被拒绝，仅供本机调试")
+    async with websockets.serve(handle_client, host, port, max_size=MAX_MESSAGE_BYTES):
         # 启动广播任务
         asyncio.create_task(speak_broadcaster())
         await asyncio.Future()  # 永久运行
