@@ -52,9 +52,11 @@ def main():
         for line in TEL.read_text(encoding="utf-8").splitlines():
             try:
                 r = json.loads(line)
-                # Analytics 无数据的视频视为 0%（0 播放或无观看）
+                # Analytics 缺失 != 0% 留存：null 行不参与 latest 去重，
+                # 否则 Analytics 整批故障时会覆盖历史真实留存并污染约束
+                # （2026-12-28/30 实测：赢家数 83->51 脏写）。
                 if r.get("avg_view_pct") is None:
-                    r["avg_view_pct"] = 0.0
+                    continue
                 recs.append(r)
             except Exception:
                 pass
